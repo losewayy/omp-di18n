@@ -44,7 +44,7 @@ omp plugin install github:losewayy/omp-di18n
 - 各类选择器/对话框（模型、会话、主题、回溯等 60+ 个组件）
 - 状态通知与动态文案（如 `45 skills` → `45 个技能`）
 
-字典约 1700 条，已逐条审校并统一术语。遇到未翻译的界面文案会自动记录到扩展目录下的 `omp-di18n.misses.txt`——欢迎提 issue 附上该文件。
+字典约 2000 条，已逐条审校并统一术语。遇到未翻译的界面文案会自动记录到扩展目录下的 `omp-di18n.misses.txt`——欢迎提 issue 附上该文件。
 
 ## 会话内命令
 
@@ -60,7 +60,7 @@ omp plugin install github:losewayy/omp-di18n
 - 跟随官方 omp 版本升级，`omp update` 后无需任何操作
 - 上游新增 UI 文案最坏情况是显示英文并记入 misses，不会影响功能
 - 所有 patch 独立容错，单个失效不影响其余部分
-- 已在 omp v18.2.x 上验证（Windows；macOS/Linux 理论一致，欢迎反馈）
+- 已在 omp v18.12.1 上验证（Windows；macOS/Linux 理论一致，欢迎反馈）
 
 ## 工作原理
 
