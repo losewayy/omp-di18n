@@ -36,3 +36,16 @@ test('leaves other native views and unmatched text unchanged', () => {
   const input={k:'prefs',p:{title:'Unknown text',sections:[],pages:[]}};
   assert.equal(translateNativePrefs(input, x=>x).p.title,'Unknown text');
 });
+
+test('translates real 18.17 settings descriptions without changing their controls', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const dict = JSON.parse(await readFile(new URL('../omp-di18n/omp-di18n.zh-CN.json', import.meta.url), 'utf8'));
+  const lead = 'Thinking, sampling, the system prompt, retries and the helper models.';
+  const hint = 'Keep finished thinking blocks expanded instead of collapsing them when the turn ends';
+  const input = { k: 'prefs', p: { lead, sections: [{ rows: [{ id: 'thinking.expand', hint, control: { k: 'switch', on: false } }] }] } };
+  const out = translateNativePrefs(input, text => dict[text] ?? text);
+  assert.equal(out.p.lead, '思考、采样、系统提示词、重试和辅助模型。');
+  assert.equal(out.p.sections[0].rows[0].hint, '在本轮结束后保持已完成的思考块展开，而不是将其折叠');
+  assert.deepEqual(out.p.sections[0].rows[0].control, { k: 'switch', on: false });
+  assert.equal(input.p.lead, lead);
+});

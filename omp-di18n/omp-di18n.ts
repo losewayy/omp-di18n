@@ -726,7 +726,7 @@ async function installPatches(state: Di18nState): Promise<string[]> {
             function (this: unknown, ...args: any[]) {
                 const result = orig.apply(this, args);
                 if (!state.enabled) return result;
-                return translateNativePrefs(result, value => dictGet(state, value) ?? value);
+                return translateNativePrefs(result, value => tExact(state, value));
             })) applied.push("SettingsSelector.describe (native prefs)");
     } catch {
         // Unsupported builds keep the original native settings view.
