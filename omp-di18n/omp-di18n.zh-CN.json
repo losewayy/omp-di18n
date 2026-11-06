@@ -1,4 +1,9 @@
 {
+ "omp settings": "OMP 设置",
+ "Colorful Markdown": "彩色 Markdown",
+ "Emit OSC 9;4 indeterminate progress while the agent or context maintenance is running (always on in Tern)": "智能体或上下文维护运行时发送 OSC 9;4 不定进度提示（在 Tern 中始终开启）。",
+ "Report whether the agent is working, waiting on you, done, or failed over OSC 7501, for terminal tab indicators and agent inboxes": "通过 OSC 7501 报告智能体的运行、等待、完成或失败状态，供终端标签和智能体收件箱显示。",
+ "Color headings by level, bold and italic text, inline code, and table headers from the theme's ANSI palette. Off uses one heading color and plain bold/italic.": "使用主题的 ANSI 调色板区分各级标题、粗斜体、行内代码和表头；关闭时使用统一标题颜色和普通粗斜体。",
  "  Backspace to edit search · Esc to cancel": "  退格键编辑搜索 · Esc 取消",
  "  No matching items": "  无匹配项",
  "  No matching settings": "  无匹配设置",

@@ -516,6 +516,30 @@ function translateItem(state: Di18nState, item: unknown): unknown {
 	return out ?? item;
 }
 
+/** Translate only native settings chrome. Never change ids, action values,
+ * user-entered text, search queries, or chat content. */
+export function translateNativePrefs(node: any, translate: (text: string) => string): any {
+    if (!node || node.k !== "prefs" || !node.p || typeof node.p !== "object") return node;
+    const text = (v: unknown) => typeof v === "string" ? translate(v) : v;
+    const p = node.p;
+    const pages = Array.isArray(p.pages) ? p.pages.map((page: any) => page && typeof page === "object"
+        ? { ...page, label: text(page.label), group: text(page.group) } : page) : p.pages;
+    const sections = Array.isArray(p.sections) ? p.sections.map((section: any) => {
+        if (!section || typeof section !== "object") return section;
+        const rows = Array.isArray(section.rows) ? section.rows.map((row: any) => {
+            if (!row || typeof row !== "object") return row;
+            let control = row.control;
+            if (control && typeof control === "object" && Array.isArray(control.options)) {
+                control = { ...control, options: control.options.map((option: any) => option && typeof option === "object"
+                    ? { ...option, label: text(option.label), detail: text(option.detail) } : option) };
+            }
+            return { ...row, label: text(row.label), hint: text(row.hint), warning: text(row.warning), control };
+        }) : section.rows;
+        return { ...section, title: text(section.title), rows };
+    }) : p.sections;
+    return { ...node, p: { ...p, title: text(p.title), lead: text(p.lead), pages, sections } };
+}
+
 // ---------------------------------------------------------------------------
 // Prototype patching
 // ---------------------------------------------------------------------------
@@ -692,6 +716,21 @@ async function installPatches(state: Di18nState): Promise<string[]> {
 	} catch {
 		// coding-agent barrel unavailable — chrome components stay untranslated
 	}
+
+
+    // The Tern Surface Protocol uses describe(), bypassing terminal render().
+    try {
+        const native = await import("@oh-my-pi/pi-tui/overlays/settings-selector");
+        const proto = (native as any).SettingsSelectorComponent?.prototype;
+        if (proto && patchMethod(proto, "describe", (orig: any) =>
+            function (this: unknown, ...args: any[]) {
+                const result = orig.apply(this, args);
+                if (!state.enabled) return result;
+                return translateNativePrefs(result, value => dictGet(state, value) ?? value);
+            })) applied.push("SettingsSelector.describe (native prefs)");
+    } catch {
+        // Unsupported builds keep the original native settings view.
+    }
 
 	return applied;
 }
