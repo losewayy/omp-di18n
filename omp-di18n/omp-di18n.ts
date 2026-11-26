@@ -518,9 +518,46 @@ function translateItem(state: Di18nState, item: unknown): unknown {
 
 /** Translate only native settings chrome. Never change ids, action values,
  * user-entered text, search queries, or chat content. */
+const NATIVE_CHOICE_LABELS: Record<string, Record<string, string>> = {
+    "tui.hyperlinks": { off: "关闭", auto: "自动", always: "始终" },
+    "ttsr.contextMode": { discard: "丢弃", keep: "保留" },
+    "ttsr.interruptMode": { always: "始终", "prose-only": "仅回复内容", "tool-only": "仅工具调用", never: "从不" },
+    "ttsr.repeatMode": { once: "仅一次", "after-gap": "间隔后再次触发" },
+    steeringMode: { all: "全部", "one-at-a-time": "逐条处理" },
+    followUpMode: { all: "全部", "one-at-a-time": "逐条处理" },
+    interruptMode: { immediate: "立即", wait: "等待" },
+    doubleEscapeAction: { rewind: "回退对话", tree: "会话树", none: "不操作" },
+    treeFilterMode: { default: "默认", "no-tools": "隐藏工具", "user-only": "仅用户消息", "labeled-only": "仅带标签", all: "全部" },
+    "completion.notify": { on: "开启", off: "关闭" },
+    "error.notify": { on: "开启", off: "关闭" },
+    "ask.notify": { on: "开启", off: "关闭" },
+    "pty.notify": { on: "开启", off: "关闭" },
+    defaultThinkingLevel: { auto: "自动", low: "低", high: "高", max: "最大" },
+    "shellMinimizer.sourceOutlineLevel": { default: "默认", aggressive: "加强" },
+    "python.kernelMode": { session: "每个会话", "per-call": "每次调用" },
+    "bash.direnv": { auto: "自动", off: "关闭" },
+    "task.maxEffort": { min: "极低", low: "低", medium: "中", high: "高", xhigh: "特高", max: "最大" },
+    "prewalk.auto": { Escalate: "先升级模型" },
+    "providers.cacheWarmingStrategy": { "Keep Alive": "只续期" },
+    "worktree.onExit": { "Force Remove": "强制移除" },
+    "todo.midRunNudges": { Capped: "限制次数", Backoff: "逐步延长间隔" },
+    "computer.takeover": { Fallback: "后台失败时接管", Foreground: "始终接管" },
+    "tools.commandDocs": { "All Commands": "所有命令" },
+};
+
 export function translateNativePrefs(node: any, translate: (text: string) => string): any {
     if (!node || node.k !== "prefs" || !node.p || typeof node.p !== "object") return node;
     const text = (v: unknown) => typeof v === "string" ? translate(v) : v;
+    const hint = (value: unknown) => {
+        if (typeof value !== "string") return value;
+        const translated = translate(value);
+        if (translated !== value) return translated;
+        const fallback = /^(.*?) Unset, it falls back to \$([A-Za-z_][A-Za-z0-9_]*)\.$/s.exec(value);
+        if (fallback) return `${translate(fallback[1]!)}未设置此项时，使用环境变量 $${fallback[2]}。`;
+        const override = /^(.*?) \$([A-Za-z_][A-Za-z0-9_]*) overrides this setting while it is set\.$/s.exec(value);
+        if (override) return `${translate(override[1]!)}设置了 $${override[2]} 时，该环境变量会覆盖此设置。`;
+        return value;
+    };
     const p = node.p;
     const pages = Array.isArray(p.pages) ? p.pages.map((page: any) => page && typeof page === "object"
         ? { ...page, label: text(page.label), group: text(page.group) } : page) : p.pages;
@@ -529,11 +566,20 @@ export function translateNativePrefs(node: any, translate: (text: string) => str
         const rows = Array.isArray(section.rows) ? section.rows.map((row: any) => {
             if (!row || typeof row !== "object") return row;
             let control = row.control;
-            if (control && typeof control === "object" && Array.isArray(control.options)) {
+            if (control && typeof control === "object" && Array.isArray(control.options)
+                && row.id !== "theme.dark" && row.id !== "theme.light") {
+                const choiceNames = typeof row.id === "string" ? NATIVE_CHOICE_LABELS[row.id] : undefined;
                 control = { ...control, options: control.options.map((option: any) => option && typeof option === "object"
-                    ? { ...option, label: text(option.label), detail: text(option.detail) } : option) };
+                    ? { ...option, label: typeof option.label === "string" && choiceNames?.[option.label] !== undefined
+                        ? choiceNames[option.label] : text(option.label), detail: text(option.detail) } : option) };
             }
-            return { ...row, label: text(row.label), hint: text(row.hint), warning: text(row.warning), control };
+            if (control && control.k === "number" && control.labels && typeof control.labels === "object" && !Array.isArray(control.labels)) {
+                control = { ...control, labels: Object.fromEntries(Object.entries(control.labels).map(([value, label]) => [value, text(label)])) };
+            }
+            if (control && control.k === "action" && typeof control.label === "string") {
+                control = { ...control, label: text(control.label) };
+            }
+            return { ...row, label: text(row.label), hint: hint(row.hint), warning: text(row.warning), defaultLabel: text(row.defaultLabel), control };
         }) : section.rows;
         return { ...section, title: text(section.title), rows };
     }) : p.sections;
@@ -565,16 +611,71 @@ function patchGetter(proto: any, name: string, transform: (v: any) => any): bool
 	return true;
 }
 
+function translateSettingsNode(node: any, translate: (text: string) => string): any {
+	if (node.k === "prefs" && node.p?.title === "omp settings") {
+		return translateNativePrefs(node, translate);
+	}
+	if (Array.isArray(node.c)) {
+		const children = node.c.map((child: any) => translateSettingsNode(child, translate));
+		if (children.some((child: any, index: number) => child !== node.c[index])) return { ...node, c: children };
+	}
+	return node;
+}
+
 async function installPatches(state: Di18nState): Promise<string[]> {
 	const applied: string[] = [];
 	let tui: any;
 	try {
 		tui = await import("@oh-my-pi/pi-tui");
 	} catch {
+		return applied;
+	}
+
+	// OMP 19 sends a new prefs node on open and incremental props on tab changes.
+	if (tui.UiNode) {
 		try {
-			tui = await import("@earendil-works/pi-tui");
+			const { Reconciler } = await import("@oh-my-pi/pi-tui/native/reconcile");
+			if (patchMethod(Reconciler.prototype, "reconcile", orig => function (this: any) {
+				const frame = orig.call(this);
+				if (!state.enabled) return frame;
+				const translate = (text: string) => tExact(state, text);
+				for (const op of frame.ops) {
+					if (op[0] === "add") {
+						op[4] = translateSettingsNode(op[4], translate);
+					} else if (op[0] === "set" && ("sections" in op[2] || "pages" in op[2] || "lead" in op[2])) {
+						const node = this.resolve({ id: op[1] })?.at(-1);
+						if (node?.kind === "prefs" && node.props().title === "omp settings") {
+							op[2] = translateNativePrefs({ k: "prefs", p: op[2] }, translate).p;
+						}
+					}
+				}
+				return frame;
+			})) applied.push("Reconciler.reconcile (native prefs)");
 		} catch {
-			return applied;
+			// This build does not expose the native settings renderer.
+		}
+		try {
+			const { definePainter, painterFor } = await import("@oh-my-pi/pi-tui/term/paint");
+			const paint = painterFor({ kind: "prefs", props: () => ({}) } as any);
+			if (paint) {
+				definePainter("prefs", (node, cx) => {
+					const props = node.props;
+					const original = props();
+					if (!state.enabled || !("title" in original) || original.title !== "omp settings") return paint(node, cx);
+					const localized = translateNativePrefs({ k: "prefs", p: original }, (value: string) => tExact(state, value)).p;
+					// Keep the original node and its event identity while painting the labels.
+					const rendering = node as { props: typeof props };
+					rendering.props = () => localized;
+					try {
+						return paint(node, cx);
+					} finally {
+						rendering.props = props;
+					}
+				});
+				applied.push("prefs painter (terminal settings)");
+			}
+		} catch {
+			// Native settings can still be translated without a terminal painter.
 		}
 	}
 

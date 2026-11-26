@@ -37,14 +37,14 @@ Restart omp after installing. Uninstall with `omp plugin uninstall omp-di18n`, o
 
 ## What it covers
 
-- All settings tabs (option names + descriptions)
+- Common option names, descriptions and some values across settings tabs; coverage varies by omp version
 - Slash-command menu descriptions
 - Welcome screen (greeting, tips, recent sessions, LSP status)
 - Status bar and footer key hints
 - Pickers and dialogs (model, session, theme, rewind — 60+ components)
 - Notifications and dynamic text (e.g. `45 skills` → `45 个技能`)
 
-The dictionary ships ~1,700 entries, reviewed entry-by-entry with unified terminology. Any untranslated UI string is logged to `omp-di18n.misses.txt` next to the extension — feel free to open an issue with that file attached.
+The dictionary contains over 2,500 translations. Untranslated UI strings are logged to `omp-di18n.misses.txt` next to the extension and can be reported in an issue.
 
 ## In-session commands
 
@@ -57,10 +57,10 @@ The dictionary ships ~1,700 entries, reviewed entry-by-entry with unified termin
 
 ## Compatibility
 
-- Tracks official omp releases — `omp update` needs no action from you
+- `omp update` keeps installed extensions. Update this extension too when omp changes its settings renderer.
 - New upstream UI strings simply stay in English and land in the misses log
 - Every patch point fails independently — one broken patch never takes down the rest
-- Verified on omp v18.2.x (Windows; macOS/Linux should behave identically — feedback welcome)
+- Verified settings on Windows with OMP 19.2.1 in Tern’s native panel and terminal UI. Other OMP 19 screens may still appear in English. Earlier settings checks covered OMP 18.12.1 and 18.18.1.
 
 ## How it works
 

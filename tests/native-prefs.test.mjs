@@ -37,6 +37,56 @@ test('leaves other native views and unmatched text unchanged', () => {
   assert.equal(translateNativePrefs(input, x=>x).p.title,'Unknown text');
 });
 
+test('translates native number-step and action labels without changing stored values', () => {
+  const input = { k: 'prefs', p: { sections: [{ rows: [
+    { id: 'paste.lines', control: { k: 'number', value: 100, labels: { '0': 'Unlimited', '100': '100 lines' } } },
+    { id: 'provider.limits', control: { k: 'action', label: 'Edit…', act: 'edit' } },
+    { id: 'unknown', control: { k: 'number', value: 1, labels: { '1': 'Unknown setting' } } },
+  ] }] } };
+  const original = structuredClone(input);
+  const dict = { Unlimited: '无限制', '100 lines': '100 行', 'Edit…': '编辑…' };
+  const rows = translateNativePrefs(input, text => dict[text] ?? text).p.sections[0].rows;
+  assert.deepEqual(rows[0].control, { k: 'number', value: 100, labels: { '0': '无限制', '100': '100 行' } });
+  assert.deepEqual(rows[1].control, { k: 'action', label: '编辑…', act: 'edit' });
+  assert.deepEqual(rows[2].control, { k: 'number', value: 1, labels: { '1': 'Unknown setting' } });
+  assert.deepEqual(input, original);
+});
+
+test('translates an active environment-variable note without changing its variable name', () => {
+  const input = { k: 'prefs', p: { sections: [{ rows: [
+    { hint: 'Enable feature. $OMP_FEATURE overrides this setting while it is set.' },
+    { hint: 'Choose a value. Unset, it falls back to $OMP_DEFAULT.' },
+  ] }] } };
+  const dict = { 'Enable feature.': '启用功能。', 'Choose a value.': '选择一个值。' };
+  const rows = translateNativePrefs(input, text => dict[text] ?? text).p.sections[0].rows;
+  assert.equal(rows[0].hint, '启用功能。设置了 $OMP_FEATURE 时，该环境变量会覆盖此设置。');
+  assert.equal(rows[1].hint, '选择一个值。未设置此项时，使用环境变量 $OMP_DEFAULT。');
+  assert.equal(input.p.sections[0].rows[0].hint, 'Enable feature. $OMP_FEATURE overrides this setting while it is set.');
+});
+
+test('translates lowercase choice labels while keeping the values used by actions', () => {
+  const input = { k: 'prefs', p: { sections: [{ rows: [{
+    id: 'tui.hyperlinks', defaultLabel: 'Default', control: {
+      k: 'choice', value: 'auto', options: [{ value: 'auto', label: 'auto' }, { value: 'off', label: 'off' }],
+    },
+  }, {
+    id: 'theme.dark', control: { k: 'choice', value: 'auto', options: [{ value: 'auto', label: 'auto' }] },
+  }, {
+    id: 'task.maxEffort', control: { k: 'choice', value: 'minimal', options: [{ value: 'minimal', label: 'min' }] },
+  }] }] } };
+  const dict = { Auto: '自动', Off: '关闭', Default: '默认' };
+  const row = translateNativePrefs(input, text => dict[text] ?? text).p.sections[0].rows[0];
+  assert.equal(row.defaultLabel, '默认');
+  assert.equal(row.control.value, 'auto');
+  assert.deepEqual(row.control.options.map(({ value, label }) => ({ value, label })),
+    [{ value: 'auto', label: '自动' }, { value: 'off', label: '关闭' }]);
+  const rows = translateNativePrefs(input, text => dict[text] ?? text).p.sections[0].rows;
+  assert.equal(rows[1].control.options[0].label, 'auto');
+  assert.equal(rows[2].control.value, 'minimal');
+  assert.equal(rows[2].control.options[0].label, '极低');
+  assert.equal(input.p.sections[0].rows[0].control.options[0].label, 'auto');
+});
+
 test('translates real 18.17 settings descriptions without changing their controls', async () => {
   const { readFile } = await import('node:fs/promises');
   const dict = JSON.parse(await readFile(new URL('../omp-di18n/omp-di18n.zh-CN.json', import.meta.url), 'utf8'));
