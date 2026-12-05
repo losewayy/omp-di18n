@@ -2776,5 +2776,6 @@
  "Search, install, and update registry skills; review learned skills": "搜索、安装和更新技能库中的技能，查看已学习的技能",
  "Send a prompt later: after a duration, at a time, or when the rate limit resets": "稍后发送提示词，可指定等待时长、发送时间或等到限流解除",
  "Toggle extended context windows": "切换扩展上下文窗口",
- "Toggle listing available skills in the system prompt (session only)": "切换系统提示词中的可用技能列表，仅影响当前会话。"
+ "Toggle listing available skills in the system prompt (session only)": "切换系统提示词中的可用技能列表，仅影响当前会话。",
+ "Agent overthinking? Say `chillax` — on models with per-message effort, thinking drops to the lowest level, even mid-turn — watch it glow as you type": "模型推理太久时，可以输入 `chillax`。支持按消息调节推理强度的模型会切换到最低档，进行中的轮次也适用。"
 }
