@@ -5,14 +5,14 @@
   },
   "metadata": {
     "description": "Runtime Chinese (zh-CN) localization for oh-my-pi",
-    "version": "1.1.1"
+    "version": "1.2.0"
   },
   "plugins": [
     {
       "name": "omp-di18n",
       "source": "./omp-di18n",
       "description": "Localizes the oh-my-pi TUI to Simplified Chinese at runtime — no fork, no rebuild, works on the official binary.",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "author": { "name": "losewayy" },
       "license": "MIT",
       "keywords": ["i18n", "localization", "chinese", "zh-CN", "l10n"],

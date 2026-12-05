@@ -39,12 +39,12 @@ Restart omp after installing. Uninstall with `omp plugin uninstall omp-di18n`, o
 
 - Common option names, descriptions and some values across settings tabs; coverage varies by omp version
 - Slash-command menu descriptions
-- Welcome screen (greeting, tips, recent sessions, LSP status)
+- Welcome tips and status text
 - Status bar and footer key hints
-- Pickers and dialogs (model, session, theme, rewind — 60+ components)
+- Titles and actions in model selection, session resume, rewind, and keyboard shortcuts
 - Notifications and dynamic text (e.g. `45 skills` → `45 个技能`)
 
-The dictionary contains over 2,500 translations. Untranslated UI strings are logged to `omp-di18n.misses.txt` next to the extension and can be reported in an issue.
+The dictionary contains over 2,700 translations. Missing translations for welcome tips and command descriptions are logged to `omp-di18n.misses.txt` next to the extension. You can also report them in an issue.
 
 ## In-session commands
 
@@ -57,14 +57,12 @@ The dictionary contains over 2,500 translations. Untranslated UI strings are log
 
 ## Compatibility
 
-- `omp update` keeps installed extensions. Update this extension too when omp changes its settings renderer.
-- New upstream UI strings simply stay in English and land in the misses log
-- Every patch point fails independently — one broken patch never takes down the rest
-- On Windows, terminal settings were verified with OMP 19.2.1, 19.3.0, and 19.4.3, and Tern’s native settings panel with 19.2.1 and 19.3.0. Other OMP 19 screens may still appear in English. Earlier settings checks covered OMP 18.12.1 and 18.18.1.
+- `omp update` keeps installed extensions. Update this extension too when OMP changes its UI.
+- On Windows, terminal views and the Tern native welcome screen, slash-command menu, and settings were verified with OMP 19.2.1, 19.3.0, and 19.4.3. Earlier settings checks covered OMP 18.12.1 and 18.18.1.
 
 ## How it works
 
-On startup the extension patches the render entry points of UI components exported by `pi-tui`/`pi-coding-agent`, then resolves each string against `omp-di18n.zh-CN.json` in order: exact match → `${...}` template match → ANSI-aware segmented match → dynamic rules. Translations preserve terminal display width so box borders stay aligned. Content-type components (messages, code, diffs) only get exact-match translation, so model output is never mangled.
+OMP 19 shares a UI tree between the terminal and Tern’s native renderer. The extension translates display text from `omp-di18n.zh-CN.json` before layout and preserves command names, settings values, user input, and conversation content. Older versions continue to use the original component patches.
 
 ## License
 

@@ -1,13 +1,9 @@
 /**
  * omp-di18n — runtime zh-CN localization for the omp TUI.
  *
- * Patches shared pi-tui component prototypes (the extension loader resolves
- * `@oh-my-pi/pi-tui` to the host's bundled module instance, so these patches
- * affect the real UI). Covers:
- *   - MenuSelection items/visibleItems getters  → SelectList, SettingsList, menus
- *   - CombinedAutocompleteProvider.getSuggestions → slash-command descriptions
- *   - Text.setText / Text.render                 → status lines, loaders, footers
- *   - TabBar.render                              → settings tab labels
+ * OMP 19 shares one reactive UI tree between Tern and terminal rendering.
+ * Localize its display props, keeping the original nodes, values and handlers.
+ * Older builds still use shared component prototypes.
  *
  * Strings that look translatable but are missing from the dictionary are
  * appended to `omp-di18n.misses.txt` next to this file — translate and add them
@@ -36,6 +32,7 @@ interface Di18nState {
 	missTimer: ReturnType<typeof setTimeout> | null;
 	stats: { translated: number; missed: number };
 	installed: boolean;
+	invalidateViews?: () => void;
 }
 
 function getState(): Di18nState {
@@ -57,9 +54,9 @@ const normDash = (s: string) => (s.indexOf("—") + s.indexOf("–") + s.indexOf
 
 /** dict[s], then dash-normalized fallback. */
 function dictGet(state: Di18nState, s: string): string | undefined {
-	const hit = state.dict[s];
-	if (hit !== undefined) return hit;
-	return state.dictNorm[normDash(s)];
+	if (Object.hasOwn(state.dict, s)) return state.dict[s];
+	const normalized = normDash(s);
+	return Object.hasOwn(state.dictNorm, normalized) ? state.dictNorm[normalized] : undefined;
 }
 
 function loadDict(state: Di18nState): number {
@@ -611,15 +608,230 @@ function patchGetter(proto: any, name: string, transform: (v: any) => any): bool
 	return true;
 }
 
-function translateSettingsNode(node: any, translate: (text: string) => string): any {
-	if (node.k === "prefs" && node.p?.title === "omp settings") {
-		return translateNativePrefs(node, translate);
+type ViewProps = Record<string, any>;
+type Region = "main" | "dock" | "layer";
+type ViewNode = { kind: string; props: () => ViewProps; children: () => readonly ViewNode[] };
+type Translator = (text: string) => string;
+
+const CHROME_ROLE = /^omp\.(?:welcome|notice|toast|status(?:-block)?|footer|hint|working|tray|hud|actions|btn|composer|editor|overlay|picker|hotkeys)(?:\.|$)/;
+const CONTENT_ROLE = /^omp\.(?:tool|transcript|message|prompt|diff|report\.body|rewind\.(?:strip|branch)|status\.(?:hook|path)|composer\.(?:agent|crumb|to))(?:\.|$)/;
+const LABEL_FIELDS = ["title", "subtitle", "placeholder", "empty", "noun", "hint", "aria", "label"];
+
+/** TSP text is either plain text or styled spans. Keep styling and link targets. */
+function translateDisplay(value: any, translate: Translator): any {
+	if (typeof value === "string") return translate(value);
+	if (!Array.isArray(value)) return value;
+	return mapChanged(value, part => {
+		if (typeof part?.t !== "string") return part;
+		const text = translate(part.t);
+		return text === part.t ? part : { ...part, t: text };
+	});
+}
+
+function mapChanged(items: any[], map: (item: any) => any): any[] {
+	let changed: any[] | undefined;
+	for (const [index, item] of items.entries()) {
+		const next = map(item);
+		if (next !== item) (changed ??= items.slice())[index] = next;
 	}
-	if (Array.isArray(node.c)) {
-		const children = node.c.map((child: any) => translateSettingsNode(child, translate));
-		if (children.some((child: any, index: number) => child !== node.c[index])) return { ...node, c: children };
+	return changed ?? items;
+}
+
+function translateFields(props: ViewProps, fields: readonly string[], translate: Translator): ViewProps {
+	let result = props;
+	for (const field of fields) {
+		const value = props[field];
+		const next = translateDisplay(value, translate);
+		if (next !== value) {
+			if (result === props) result = { ...props };
+			result[field] = next;
+		}
 	}
-	return node;
+	return result;
+}
+
+function viewRole(props: ViewProps): string {
+	return props.role ?? props.term?.role ?? "";
+}
+
+function translateChromeText(state: Di18nState, text: string, collectMissing: boolean): string {
+	const stripped = text.trim();
+	if (!stripped || !LATIN_RE.test(stripped)) return text;
+	let translated = tExact(state, stripped);
+	if (translated === stripped) {
+		for (const [pattern, format] of DYN_RULES) {
+			const match = pattern.exec(stripped);
+			if (match) {
+				translated = format(match);
+				break;
+			}
+		}
+	}
+	if (translated === stripped) {
+		if (collectMissing) recordMiss(state, stripped);
+		return text;
+	}
+	state.stats.translated++;
+	return text.replace(stripped, () => translated);
+}
+
+/** Translate rendering props only. The same nodes and handlers serve both renderers. */
+export function translateViewProps(
+	kind: string, props: ViewProps, chrome: boolean, slash: boolean, translate: Translator, hotkeys = false,
+): ViewProps {
+	const role = viewRole(props);
+	if (hotkeys && kind === "md" && typeof props.text === "string") {
+		const text = props.text.split("\n").map((line: string) => {
+			const heading = /^\*\*(.+)\*\*$/.exec(line);
+			if (heading) return `**${translate(heading[1]!)}**`;
+			const columns = /^\| (.+?) \| (.+?) \|$/.exec(line);
+			if (!columns) return line;
+			const [, key, action] = columns;
+			return `| ${key === "Key" ? translate(key) : key} | ${translate(action!)} |`;
+		}).join("\n");
+		return text === props.text ? props : { ...props, text };
+	}
+	if (kind === "prefs" && props.title === "omp settings") {
+		const prefs = translateNativePrefs({ k: "prefs", p: props }, translate).p;
+		return props.term ? { ...prefs, term: translateFields(props.term, ["title"], translate) } : prefs;
+	}
+	if (slash && kind === "item") {
+		const item = translateFields(props, ["detail", "value"], translate);
+		return props.term ? { ...item, term: translateFields(props.term, ["detail"], translate) } : item;
+	}
+	if (!chrome || CONTENT_ROLE.test(role)) return props;
+	let result = translateFields(props, LABEL_FIELDS, translate);
+	if (kind === "section") result = translateFields(result, ["head"], translate);
+	if (["text", "badge", "shimmer", "toast", "seg", "button"].includes(kind) && role !== "omp.picker.title") {
+		result = translateFields(result, ["text", "spans"], translate);
+	}
+	if (kind === "picker") {
+		for (const [field, label] of [["actions", "label"], ["columns", "head"], ["groups", "label"]]) {
+			if (Array.isArray(props[field])) {
+				const entries = mapChanged(props[field], item => translateFields(item, [label], translate));
+				if (entries !== props[field]) result = { ...result, [field]: entries };
+			}
+		}
+	}
+	if (kind === "kv" && Array.isArray(props.items)) {
+		const items = mapChanged(props.items, item => translateFields(item, ["k"], translate));
+		if (items !== props.items) result = { ...result, items };
+	}
+	if (props.term && typeof props.term === "object") {
+		let term = translateFields(props.term, ["title", "tip", "empty", "hints", "sideLabel", "message", "placeholder"], translate);
+		if (props.term.line && role.startsWith("omp.notice.")) {
+			const line = translateFields(props.term.line, ["label", "message"], translate);
+			if (line !== props.term.line) term = { ...term, line };
+		}
+		if (term !== props.term) result = { ...result, term };
+	}
+	return result;
+}
+
+/** Decorate the retained surface once, before layout. Preserve node identity and focus. */
+function localizeSurface(
+	surface: Record<Region, () => readonly ViewNode[]>, state: Di18nState, revision: () => number,
+	registerPainter: (kind: string, role: string) => void,
+): void {
+	const seen = new WeakSet<ViewNode>();
+	const ignoredMain = new WeakSet<ViewNode>();
+	const visit = (node: ViewNode, chrome: boolean, slash: boolean, inLayer: boolean, hotkeys = false): void => {
+		if (seen.has(node)) return;
+		const props = node.props;
+		const children = node.children;
+		const raw = props();
+		const role = viewRole(raw);
+		if (CONTENT_ROLE.test(role) && !(hotkeys && role === "omp.report.body")) return;
+		const isChrome = chrome || CHROME_ROLE.test(role) || (inLayer && (role === "omp.app.screen" || node.kind === "picker"));
+		const isSlash = slash || (role === "omp.autocomplete" && raw.term?.descriptionRows !== undefined);
+		const isHotkeys = hotkeys || (role === "omp.report" && raw.term?.title === "Keyboard Shortcuts");
+		seen.add(node);
+		if (isChrome || isSlash || node.kind === "prefs") {
+			let previous: ViewProps | undefined;
+			let translated: ViewProps;
+			let at = -1;
+			node.props = () => {
+				const source = props();
+				registerPainter(node.kind, role);
+				const current = revision();
+				if (source !== previous || current !== at) {
+					previous = source;
+					at = current;
+					const collectMissing = role === "omp.welcome" || role === "omp.welcome.tip-text" || (isSlash && node.kind === "item");
+					translated = state.enabled ? translateViewProps(node.kind, source, isChrome, isSlash, value =>
+						translateChromeText(state, value, collectMissing), isHotkeys) : source;
+				}
+				return translated;
+			};
+		}
+		node.children = () => {
+			const list = children();
+			for (const child of list) visit(child, isChrome, isSlash, inLayer, isHotkeys);
+			return list;
+		};
+	};
+	for (const region of ["main", "dock", "layer"] as const) {
+		const read = surface[region];
+		surface[region] = () => {
+			const roots = read();
+			for (const node of roots) {
+				if (seen.has(node) || ignoredMain.has(node)) continue;
+				if (region === "main" && !CHROME_ROLE.test(viewRole(node.props()))) ignoredMain.add(node);
+				else visit(node, false, false, region === "layer");
+			}
+			return roots;
+		};
+	}
+}
+
+/** Some terminal painters draw fixed labels themselves instead of reading props. */
+function terminalLabels(state: Di18nState, paint: any): (kind: string, role: string) => void {
+	const screens: { kind: string; role: string; labels: Record<string, string> }[] = [
+		{ kind: "card", role: "omp.welcome", labels: { "Tip:": "提示", "next launch": "下次生效", "update failed": "更新失败", "updating…": "更新中…" } },
+		{ kind: "picker", role: "omp.model-hub", labels: {
+			Models: "模型", Roles: "角色", "All available models": "所有可用模型", "All models": "全部模型",
+			"Kind:": "分类", All: "全部", "type to search": "输入以搜索", providers: "提供商", models: "模型", close: "关闭", kind: "类型",
+		} },
+		{ kind: "row", role: "omp.rewind.bar", labels: {
+			Rewind: "回退", "pick the point to continue from": "选择继续的位置", step: "单步", filter: "筛选",
+			rewind: "回退", "earlier turns": "更早的轮次", expand: "展开", cancel: "取消", "show all": "显示全部",
+		} },
+		{ kind: "col", role: "omp.report", labels: { "to close": "关闭", scroll: "滚动" } },
+	];
+	const pending = new Map(screens.map(screen => [screen.role, screen] as const));
+	return (kind, role) => {
+		const screen = pending.get(role);
+		if (!screen || screen.kind !== kind) return;
+		const original = paint.painterFor({ kind: screen.kind, props: () => ({ role: screen.role }) });
+		const fallback = paint.painterFor({ kind: screen.kind, props: () => ({}) });
+		if (!original || original === fallback) return;
+		pending.delete(role);
+		const labels: Record<string, string> = screen.labels;
+		const pattern = new RegExp(`(?<![a-zA-Z])(?:${Object.keys(labels).sort((a, b) => b.length - a.length).map(escapeRe).join("|")})(?![a-zA-Z])`, "g");
+		paint.defineRolePainter(screen.kind, screen.role, (node: ViewNode, cx: unknown) => {
+			const block = original(node, cx);
+			if (!state.enabled || !block.rows.length) return block;
+			const term = node.props().term;
+			const rows = block.rows.map((row: string, index: number) => {
+				const last = block.rows.length - 1;
+				const eligible = screen.role === "omp.welcome" ? true
+					: screen.role === "omp.model-hub" ? index < 3 || (index === last - 1 && !term?.hub?.strip)
+					: screen.role === "omp.rewind.bar" ? index === 1 || (index === last - 1 && !term?.filter)
+					: index === last - 1;
+				if (!eligible) return row;
+				return row.split(ANSI_SPLIT_RE).map(part => part.startsWith("\x1b[") ? part
+					: part.replace(pattern, label => padToWidth(label, labels[label]!))).join("");
+			});
+			return { ...block, rows };
+		});
+	};
+}
+
+function translateSettingsNode(node: any, translate: Translator): any {
+	if (node.k === "prefs" && node.p?.title === "omp settings") return translateNativePrefs(node, translate);
+	if (!Array.isArray(node.c)) return node;
+	const children = mapChanged(node.c, child => translateSettingsNode(child, translate));
+	return children === node.c ? node : { ...node, c: children };
 }
 
 async function installPatches(state: Di18nState): Promise<string[]> {
@@ -633,6 +845,31 @@ async function installPatches(state: Di18nState): Promise<string[]> {
 
 	// OMP 19 sends a new prefs node on open and incremental props on tab changes.
 	if (tui.UiNode) {
+		try {
+			const agent = await import("@oh-my-pi/pi-coding-agent");
+			const revision = tui.signal(0);
+			const localized = new WeakSet<object>();
+			let registerPainter = (_kind: string, _role: string) => {};
+			if (agent.InteractiveMode?.prototype && patchGetter(agent.InteractiveMode.prototype, "shell", shell => {
+				if (shell?.surface && !localized.has(shell.surface)) {
+					localized.add(shell.surface);
+					localizeSurface(shell.surface, state, revision, registerPainter);
+				}
+				return shell;
+			})) {
+				state.invalidateViews = () => revision.set(revision.peek() + 1);
+				applied.push("InteractiveMode.shell (terminal and native chrome)");
+				try {
+					const paint = await import("@oh-my-pi/pi-tui/term/paint");
+					if (paint.defineRolePainter && paint.painterFor) registerPainter = terminalLabels(state, paint);
+				} catch {
+					// The shared surface still supplies the remaining display labels.
+				}
+				return applied;
+			}
+		} catch {
+			// Hosts without an exposed interactive surface can still localize preferences below.
+		}
 		try {
 			const { Reconciler } = await import("@oh-my-pi/pi-tui/native/reconcile");
 			if (patchMethod(Reconciler.prototype, "reconcile", orig => function (this: any) {
@@ -832,7 +1069,7 @@ async function installPatches(state: Di18nState): Promise<string[]> {
 // Extension entry
 // ---------------------------------------------------------------------------
 
-export default function ompDi18n(pi: any): void {
+export default async function ompDi18n(pi: any): Promise<void> {
 	const state = getState();
 	const dictCount = loadDict(state);
 
@@ -867,9 +1104,6 @@ export default function ompDi18n(pi: any): void {
 		}
 	};
 
-	// Install as early as possible so dialogs built during startup get patched.
-	void install().catch(() => {});
-
 	pi.on?.("session_start", async (_e: unknown, ctx: any) => {
 		await install(ctx).catch(() => {});
 	});
@@ -882,15 +1116,18 @@ export default function ompDi18n(pi: any): void {
 			switch (cmd) {
 				case "off":
 					state.enabled = false;
+					state.invalidateViews?.();
 					report(ctx, "汉化已关闭（重启 omp 恢复默认）");
 					return;
 				case "on":
 					state.enabled = true;
+					state.invalidateViews?.();
 					report(ctx, "汉化已开启");
 					return;
 				case "reload": {
 					const n = loadDict(state);
 					state.misses.clear();
+					state.invalidateViews?.();
 					report(ctx, `字典已重载：${n} 条`);
 					return;
 				}
@@ -905,4 +1142,5 @@ export default function ompDi18n(pi: any): void {
 			}
 		},
 	});
+	await install();
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { translateNativePrefs } from '../omp-di18n/omp-di18n.ts';
+import { translateNativePrefs, translateViewProps } from '../omp-di18n/omp-di18n.ts';
 
 test('translates only display text in native settings and preserves actions and private input', () => {
   const node = { k:'prefs', key:'settings', p: {
@@ -98,4 +98,49 @@ test('translates real 18.17 settings descriptions without changing their control
   assert.equal(out.p.sections[0].rows[0].hint, '在本轮结束后保持已完成的思考块展开，而不是将其折叠');
   assert.deepEqual(out.p.sections[0].rows[0].control, { k: 'switch', on: false });
   assert.equal(input.p.lead, lead);
+});
+
+test('localizes slash command descriptions in both renderers without changing the insertion or file hints', () => {
+  const props = {
+    label: [{ t: 'settings', s: 'mark' }],
+    detail: [{ t: 'Open settings menu', s: 'muted' }],
+    term: { label: 'settings', detail: 'Open settings menu', glyph: '⚙' },
+  };
+  const translate = s => s === 'Open settings menu' ? '打开设置菜单' : `unexpected(${s})`;
+  const out = translateViewProps('item', props, false, true, translate);
+  assert.strictEqual(out.label, props.label);
+  assert.deepEqual(out.detail, [{ t: '打开设置菜单', s: 'muted' }]);
+  assert.deepEqual(out.term, { label: 'settings', detail: '打开设置菜单', glyph: '⚙' });
+  assert.equal(props.term.detail, 'Open settings menu');
+  assert.strictEqual(translateViewProps('item', props, false, false, translate), props);
+});
+
+test('translates picker chrome and composer hints while preserving choice IDs, model names and draft text', () => {
+  const translations = { Models: '模型', Select: '选择', 'to change thinking effort': '调整推理强度' };
+  const translate = s => translations[s] ?? s;
+  const items = [{ id: 'Models', label: 'Models', detail: 'provider/Models' }];
+  const picker = { title: 'Models', selected: 'Models', query: 'Models', items, actions: [{ id: 'confirm', label: 'Select' }] };
+  const out = translateViewProps('picker', picker, true, false, translate);
+  assert.equal(out.title, '模型');
+  assert.equal(out.selected, 'Models');
+  assert.equal(out.query, 'Models');
+  assert.strictEqual(out.items, items);
+  assert.deepEqual(out.actions, [{ id: 'confirm', label: '选择' }]);
+
+  const editor = { text: 'Models', cursor: 6, term: { placeholder: [{ t: 'to change thinking effort', s: 'em' }] } };
+  const field = translateViewProps('editor', editor, true, false, translate);
+  assert.equal(field.text, 'Models');
+  assert.equal(field.cursor, 6);
+  assert.deepEqual(field.term.placeholder, [{ t: '调整推理强度', s: 'em' }]);
+  const tool = { role: 'omp.tool.notice', text: 'Models' };
+  assert.strictEqual(translateViewProps('text', tool, true, false, translate), tool);
+});
+
+test('preserves other Markdown while translating hotkey table headings and actions', () => {
+  const props = { text: '**Navigation**\n| Key | Action |\n|-----|--------|\n| `Tab` | Select |' };
+  const translations = { Navigation: '导航', Key: '按键', Action: '操作', Select: '选择' };
+  const translate = s => translations[s] ?? s;
+  assert.strictEqual(translateViewProps('md', props, true, false, translate), props);
+  assert.equal(translateViewProps('md', props, true, false, translate, true).text,
+    '**导航**\n| 按键 | 操作 |\n|-----|--------|\n| `Tab` | 选择 |');
 });
