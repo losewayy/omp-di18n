@@ -814,24 +814,16 @@ async function installPatches(state: Di18nState): Promise<string[]> {
 			)
 				applied.push(`agent.${name}`);
 		}
+		// Older OMP builds re-export the native settings overlay here.
+		const settings = (agent as any).SettingsSelectorComponent?.prototype;
+		if (patchMethod(settings, "describe", orig => function (this: unknown, ...args: any[]) {
+			const result = orig.apply(this, args);
+			if (!state.enabled) return result;
+			return translateNativePrefs(result, value => tExact(state, value));
+		})) applied.push("SettingsSelector.describe (native prefs)");
 	} catch {
 		// coding-agent barrel unavailable — chrome components stay untranslated
 	}
-
-
-    // The Tern Surface Protocol uses describe(), bypassing terminal render().
-    try {
-        const native = await import("@oh-my-pi/pi-tui/overlays/settings-selector");
-        const proto = (native as any).SettingsSelectorComponent?.prototype;
-        if (proto && patchMethod(proto, "describe", (orig: any) =>
-            function (this: unknown, ...args: any[]) {
-                const result = orig.apply(this, args);
-                if (!state.enabled) return result;
-                return translateNativePrefs(result, value => tExact(state, value));
-            })) applied.push("SettingsSelector.describe (native prefs)");
-    } catch {
-        // Unsupported builds keep the original native settings view.
-    }
 
 	return applied;
 }

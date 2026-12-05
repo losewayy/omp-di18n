@@ -60,7 +60,7 @@ The dictionary contains over 2,500 translations. Untranslated UI strings are log
 - `omp update` keeps installed extensions. Update this extension too when omp changes its settings renderer.
 - New upstream UI strings simply stay in English and land in the misses log
 - Every patch point fails independently — one broken patch never takes down the rest
-- Verified settings on Windows with OMP 19.2.1 in Tern’s native panel and terminal UI. Other OMP 19 screens may still appear in English. Earlier settings checks covered OMP 18.12.1 and 18.18.1.
+- On Windows, terminal settings were verified with OMP 19.2.1, 19.3.0, and 19.4.3, and Tern’s native settings panel with 19.2.1 and 19.3.0. Other OMP 19 screens may still appear in English. Earlier settings checks covered OMP 18.12.1 and 18.18.1.
 
 ## How it works
 
